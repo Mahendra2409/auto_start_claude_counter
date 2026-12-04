@@ -1,38 +1,40 @@
-# auto_start_claude_counter
+![Claude window warmup: GitHub Actions waits for the five-hour reset, pings Haiku, and repeats.](docs/warmup-banner.svg)
 
-GitHub Actions workflow that keeps a Claude 5-hour usage window always
-running, by sending "hi" (Haiku) right after each window resets.
+# Claude usage window warmup
 
-## How it works
-- Each ping runs `claude -p` with `--output-format stream-json`, which reports
-  the exact reset time of the current 5-hour window. `next_run.txt` is set to
-  that time + 30 s and committed.
-- The ping then starts the next run of the workflow (a "waiter"). The waiter
-  sleeps on GitHub's runner until that time, pings, and starts the next
-  waiter, so the chain keeps itself going. Only one waiter exists at a time.
-- GitHub's cron is too irregular to time pings, so it is only a backup: if a
-  ping is more than 5 min overdue (chain broken), a scheduled run pings and
-  restarts the chain.
-- If you message Claude yourself first, the next ping just reads that window's
-  reset time and lines up with it.
-- Failed pings retry 3 times, then again in 10 min. A rejected token shows a
-  "Claude token rejected" error and retries every 6 h.
-- The `next_run.txt` commits keep the repo active, so GitHub doesn't disable
-  the schedule after 60 days.
+This GitHub Actions workflow sends `hi` to Haiku through Claude Code shortly after each five-hour usage window resets. It reads the reset time from Claude's response, so if you have already started a window yourself, the next ping follows that window's schedule. Each ping uses the Claude account associated with your token.
 
-## Setup
-1. In a normal terminal (PowerShell/cmd), run `claude setup-token`, approve in
-   the browser, then copy the `sk-ant-oat01-...` token printed in the terminal.
-2. `gh secret set CLAUDE_CODE_OAUTH_TOKEN` and paste it.
-3. `gh workflow run claude-warmup` to ping now and sync with the current window.
+## Set up your repository
 
-## Check on it
-`gh run list --workflow warmup.yml --limit 10`, or read the commit log: each
-"next ping: ..." commit says when the next ping is due and why.
+1. Fork this repository into an account you control. Keep the workflow on `main`, which it checks out and dispatches by name. Open the **Actions** tab and enable workflows if prompted.
+2. On your computer, sign in to Claude Code with an account that can use Haiku. Run the following command in an interactive terminal, complete authorization in your browser, and copy the token printed in the terminal.
 
-## Limits
-- A waiter run shows as "in progress" for ~5 h; that's normal.
-- If the chain breaks, recovery waits for the next cron backup run, which
-  GitHub may delay by hours. Run the workflow manually to restart it sooner.
-- The token from `claude setup-token` expires (about a year). Repeat Setup
-  steps 1-2 when you see the "Claude token rejected" error.
+   ```sh
+   claude setup-token
+   ```
+
+3. In your fork, open **Settings → Secrets and variables → Actions → New repository secret**. Name it `CLAUDE_CODE_OAUTH_TOKEN` and paste the token as its value. Alternatively, from a clone of your fork, use the authenticated GitHub CLI and paste the token at the prompt.
+
+   ```sh
+   gh secret set CLAUDE_CODE_OAUTH_TOKEN
+   ```
+
+4. Open **Actions → claude-warmup → Run workflow**, select `main`, and use the default inputs. From the same clone, the equivalent command is:
+
+   ```sh
+   gh workflow run warmup.yml --ref main
+   ```
+
+## Verify the first ping
+
+Open the run and expand **ping → Say hi**. Look for `Pinged at`, `Next ping:`, and `Started the next waiter.` The commit history for [next_run.txt](next_run.txt) records the next due time in UTC and the reason it was chosen. A new run spending several hours in **wait** is expected. It occupies a GitHub-hosted runner during that time, so account for Actions minutes if running this in a private repository.
+
+For a quick status check from your clone:
+
+```sh
+gh run list --workflow warmup.yml --limit 10
+```
+
+## Operation and maintenance
+
+The [operations guide](docs/operations.md) explains dispatch inputs, timing, retries, token rotation, and how to pause or restart the chain. The [workflow definition](.github/workflows/warmup.yml) contains the jobs and timing settings.
